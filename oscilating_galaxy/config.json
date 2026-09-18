@@ -1,0 +1,27 @@
+{
+  "total_frames": 120,
+  "fps": 30,
+  "output_mp4": "galaxy_simulation.mp4",
+  "physics": {
+    "Rmax": 1.8,
+    "z0": 0.03,
+    "Rd": 0.45,
+    "R_flare": 0.8,
+    "R_olr": 1.3,
+    "dr_olr": 0.1,
+    "m": 2,
+    "eps": 0.4,
+    "w_0": 0.8,
+    "D": 1.2,
+    "A_w1": 0.15,
+    "w_p1": 0.2,
+    "A_w2": 0.08,
+    "w_p2": 0.35,
+    "rho_min": 0.02
+  },
+  "palette": {
+    "r_low": 180, "g_low": 220, "b_low": 255,
+    "r_mid": 255, "g_mid": 210, "b_mid": 120,
+    "r_high": 255, "g_high": 110, "b_high": 100
+  }
+}
