@@ -1,24 +1,26 @@
 {
-  "t_max": 62.831853,
-  "total_frames": 240,
-  "output_mp4": "galaxy.mp4",
+  "t_max": 31.4159265,
+  "total_frames": 120,
+  "output_mp4": "galaxy_barred.mp4",
   "fps": 30,
   "physics": {
-    "num_particles": 25000,
+    "num_particles": 30000,
     "xy_lim": 2.0,
     "z_lim": 1.0,
-    "Rd": 0.40,
+    "Rd": 0.45,
     "z0": 0.04,
     "R_flare": 1.2,
-    "A_w1": 0.08,
-    "A_w2": 0.03,
+    "V_rot": 0.35,
+    "w_0": 0.50,
+    "q_bar": 0.22,
+    "n_bar": 3.0,
+    "eps_bar": 2.20,
+    "A_w1": 0.05,
+    "A_w2": 0.02,
     "w_p1": 0.20,
     "w_p2": 0.35,
     "m": 2,
-    "w_0": 0.50,
-    "D": 2.50,
-    "eps": 0.50,
-    "R_olr": 1.50,
-    "dr_olr": 0.15
+    "D": 2.60,
+    "eps": 0.65
   }
 }
