@@ -1,64 +1,83 @@
-set terminal pngcairo size 1600, 800 font "Arial,11"
+set terminal pngcairo size 1800, 600 font "Arial,11"
 
 set parametric
 set dummy u, v
-set urange [0.001:pi-0.001]
+set urange [0.001:1.0]
 set vrange [0:2*pi]
 
 set samples 120, 120
 set isosamples 120, 120
 
-if (!exists("s_frame")) s_frame = 0
-if (!exists("e_frame")) e_frame = 120
-if (!exists("total_frames")) total_frames = 120
-if (!exists("Rmax")) Rmax = 1.8
+# ---------------------------------------------------------------------
+# Config 변수 수신 및 dt 연산
+# ---------------------------------------------------------------------
+if (!exists("t_max"))        t_max = 10.0 * pi
+if (!exists("total_frames")) total_frames = 240
+if (!exists("s_frame"))      s_frame = 0
+if (!exists("e_frame"))      e_frame = total_frames - 1
 
-t_max        = 10.0 * pi
-dt           = t_max / total_frames
+dt = t_max / total_frames
+
+if (!exists("Rmax"))    Rmax = 1.8
+if (!exists("z0"))      z0 = 0.04
+if (!exists("R_flare")) R_flare = 1.2
+if (!exists("A_w1"))    A_w1 = 0.08
+if (!exists("A_w2"))    A_w2 = 0.03
+if (!exists("Rd"))      Rd = 0.45
 
 # ---------------------------------------------------------------------
-# 3차원 구면/타원체 자가중력 파동 방정식
+# 은하 슬림화 및 수직 프로파일 재설정 (층 분리 방지)
 # ---------------------------------------------------------------------
-# u: 극각 theta (0 -> pi: 상단 +z 에서 하단 -z 로의 3차원 대칭 폐곡면)
-# v: 방위각 phi (0 -> 2*pi)
-
-# 1. 반경 및 자가중력 수직 스케일 하이트 H(r)
-R(u)         = Rmax * sin(u)
+R(u)         = Rmax * u
 R_eff(u)     = R(u) + 0.01
 
-# 수직 정역학 평형 z_0(R) (중심 팽대부 ~ 외곽 플레어링)
-H_scale(u)   = 0.22 * exp(-(R(u)/0.4)**2) + 0.05 * exp(R(u)/1.5)
+# 두께 비율을 현실적으로 정돈 (팽대부 0.14, 원반 0.03)
+H_bulge(u)   = 0.14 * exp(-((u/0.22)**2))
+H_disk(u)    = z0 * exp(-R(u)/Rd) + 0.015 * exp(R(u)/R_flare)
+H_scale(u)   = H_bulge(u) + H_disk(u)
 
-# 2. Lin-Shu 3D 밀도파 및 가우시안 소프트 경계
+# 5개의 촘촘한 밀착 레이어 (dz: -1.0 ~ 1.0)
+dz(k)        = -1.0 + (k - 1) * 0.5
+W_dz(k)      = exp(-1.8 * (dz(k)**2))
+
 taper_olr(u) = 1.0 / (1.0 + exp((R(u) - R_olr) / dr_olr))
-cut_edge(u)  = exp(-2.5 * (R(u)/Rmax)**2)
+cut_edge(u)  = exp(-1.8 * (u**2))
 
 phase_spiral(u, v, t) = m*v - w_0*t + D*log(R_eff(u)/0.15)
-rho_arm(u, v, t)      = eps * taper_olr(u) * cos(phase_spiral(u, v, t))
-rho(u, v, t)          = exp(-R(u)/Rd) * (1.0 + rho_arm(u, v, t)) * cut_edge(u)
+rho_arm(u, v, t)      = (eps * 1.2) * taper_olr(u) * cos(phase_spiral(u, v, t))
 
-# 3. 3차원 S-Warp Bending Wave (수직 휨 파동)
-z_m1(u, v, t)         = A_w1 * ((R(u)/Rmax)**2) * cos(v - w_p1*t)
-z_m2(u, v, t)         = A_w2 * ((R(u)/Rmax)**3) * cos(2.0*v - w_p2*t)
-z_warp(u, v, t)       = z_m1(u, v, t) + z_m2(u, v, t)
+# 체적 밀도 및 Top View 면밀도
+rho_3d(u, v, k, t)    = exp(-R(u)/Rd) * (1.0 + rho_arm(u, v, t)) * cut_edge(u) * W_dz(k)
+rho_top(u, v, t)      = exp(-R(u)/Rd) * (1.0 + rho_arm(u, v, t)) * cut_edge(u)
 
-# 4. 3차원 공간 폐곡면 좌표계 (cos(u)에 의해 +z, -z 상하 대칭 자동 도출)
-x(u, v)      = R(u) * cos(v)
-y(u, v)      = R(u) * sin(v)
-z(u, v, t)   = H_scale(u) * cos(u) + z_warp(u, v, t)
+z_m1(u, v, t)         = A_w1 * (u**2) * cos(v - w_p1*t)
+z_warp(u, v, t)       = z_m1(u, v, t) + A_w2 * (u**3) * cos(2.0*v - w_p2*t)
+
+x(u, v)         = R(u) * cos(v)
+y(u, v)         = R(u) * sin(v)
+z_k(u, v, k, t) = z_warp(u, v, t) + dz(k) * H_scale(u)
 
 # ---------------------------------------------------------------------
-# 파스텔 ARGB 투명도 매핑
+# 저밀도 투영 복원 및 연속 알파 함수
 # ---------------------------------------------------------------------
-norm_r(r) = (r < rho_min) ? 0.0 : ((r > 1.1) ? 1.0 : (r - rho_min)/(1.1 - rho_min))
+# 제곱근 스케일링으로 Faint outer arms 감쇄 방지
+norm_r(r) = (r <= 0.0) ? 0.0 : ((r >= 1.0) ? 1.0 : r**0.5)
 
-get_a(x) = (x <= 0.0) ? 255 : int(245.0 * exp(-2.0 * x))
+# 하드컷 제거, 매끄러운 투명도 맵핑 (Gnuplot: 255 투명, 0 불투명)
+get_a(x)  = int(230.0 * (1.0 - (x**0.35)))
 
-get_r(x) = (x < 0.35) ? int(180.0 * (x / 0.35)**1.5) : 255
-get_g(x) = (x < 0.35) ? int(190.0 * (x / 0.35) + 65.0) : \
-           ((x < 0.70) ? int(245.0 - 175.0 * ((x - 0.35) / 0.35)) : int(70.0 * (1.0 - (x - 0.70) / 0.30)))
-get_b(x) = (x < 0.35) ? 255 : \
-           ((x < 0.70) ? int(255.0 * (1.0 - (x - 0.35) / 0.35)**1.5) : 0)
+get_r(x)  = (x < 0.30) ? int(120.0 + 40.0 * (x/0.30)) : \
+            ((x < 0.55) ? int(160.0 + 95.0 * ((x-0.30)/0.25)) : 255)
+
+get_g(x)  = (x < 0.30) ? int(195.0 + 30.0 * (x/0.30)) : \
+            ((x < 0.55) ? 225 : \
+            ((x < 0.80) ? int(225.0 - 110.0 * ((x-0.55)/0.25)) : \
+            int(115.0 - 25.0 * ((x-0.80)/0.20))))
+
+get_b(x)  = (x < 0.30) ? 255 : \
+            ((x < 0.55) ? int(255.0 - 145.0 * ((x-0.30)/0.25)) : \
+            ((x < 0.80) ? int(110.0 - 20.0 * ((x-0.55)/0.25)) : \
+            int(90.0 - 20.0 * ((x-0.80)/0.20))))
 
 argb_vibrant(r) = \
     (get_a(norm_r(r)) * 16777216) + \
@@ -71,26 +90,34 @@ unset colorbox
 unset key
 
 # ---------------------------------------------------------------------
-# Multiplot 렌더링 루프
+# Multiplot 3분할 렌더링 루프
 # ---------------------------------------------------------------------
 do for [i=s_frame:e_frame] {
     t = i * dt
     set output sprintf("output/warp_frame_%03d.png", i)
     
-    set multiplot layout 1, 2 title sprintf("3D Symmetric Galactic Wave Dynamics (Time t = %.2f / %.2f)", t, t_max) font "Arial,13"
+    set multiplot layout 1, 3 title sprintf("3D Volumetric Galactic Dynamics (Time t = %.2f / %.2f)", t, t_max) font "Arial,13"
     
-    # Left Pane: Top View
-    set view equal xyz
-    set xrange [-1.8:1.8]; set yrange [-1.8:1.8]; set zrange [-0.6:0.6]; set xyplane at -0.6
+    # 1. Top View (외곽 원반까지 전체 표현된 2D 면밀도)
+    set size ratio 1.0
+    set xrange [-1.8:1.8]; set yrange [-1.8:1.8]; set zrange [-0.5:0.5]; set xyplane at -0.5
     set view 0, 0, 1.1, 1.0
-    set title "Top View (Density Wave Arms)"
-    splot '++' using (x(u,v)):(y(u,v)):(z(u,v,t)):(argb_vibrant(rho(u,v,t))) with pm3d fc rgb variable notitle
+    set title "Top View"
+    splot '++' using (x(u,v)):(y(u,v)):(z_warp(u,v,t)):(argb_vibrant(rho_top(u,v,t))) with pm3d fc rgb variable notitle
     
-    # Right Pane: Side View (자연스러운 상하 대칭 볼륨)
-    set xrange [-1.8:1.8]; set yrange [-1.8:1.8]; set zrange [-0.6:0.6]; set xyplane at -0.6
-    set view 82, 15, 1.1, 1.0
-    set title "Side View (True 3D Spheroidal Envelope & Warp)"
-    splot '++' using (x(u,v)):(y(u,v)):(z(u,v,t)):(argb_vibrant(rho(u,v,t))) with pm3d fc rgb variable notitle
+    # 2. Edge-On Side View (매끄럽게 포개진 3D 볼륨 프로파일)
+    set size ratio 0.3
+    set xrange [-1.8:1.8]; set yrange [-1.8:1.8]; set zrange [-0.5:0.5]; set xyplane at -0.5
+    set view 90, 0, 1.1, 1.0
+    set title "Edge-On Side View"
+    splot for [k=1:5] '++' using (x(u,v)):(y(u,v)):(z_k(u,v,k,t)):(argb_vibrant(rho_3d(u,v,k,t))) with pm3d fc rgb variable notitle
+    
+    # 3. 3D Perspective View (휘어짐과 팽대부가 조화된 입체 뷰)
+    set size ratio 0.8
+    set xrange [-1.8:1.8]; set yrange [-1.8:1.8]; set zrange [-0.5:0.5]; set xyplane at -0.5
+    set view 65, 35, 1.1, 1.0
+    set title "3D Perspective View"
+    splot for [k=1:5] '++' using (x(u,v)):(y(u,v)):(z_k(u,v,k,t)):(argb_vibrant(rho_3d(u,v,k,t))) with pm3d fc rgb variable notitle
     
     unset multiplot
     set output
