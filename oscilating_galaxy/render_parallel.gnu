@@ -1,123 +1,95 @@
 set terminal pngcairo size 1800, 600 font "Arial,11"
 
-set parametric
-set dummy u, v
-set urange [0.001:1.0]
-set vrange [0:2*pi]
-
-set samples 120, 120
-set isosamples 120, 120
-
-# ---------------------------------------------------------------------
-# Config 변수 수신 및 dt 연산
-# ---------------------------------------------------------------------
-if (!exists("t_max"))        t_max = 10.0 * pi
-if (!exists("total_frames")) total_frames = 240
-if (!exists("s_frame"))      s_frame = 0
-if (!exists("e_frame"))      e_frame = total_frames - 1
-
 dt = t_max / total_frames
 
-if (!exists("Rmax"))    Rmax = 1.8
-if (!exists("z0"))      z0 = 0.04
-if (!exists("R_flare")) R_flare = 1.2
-if (!exists("A_w1"))    A_w1 = 0.08
-if (!exists("A_w2"))    A_w2 = 0.03
-if (!exists("Rd"))      Rd = 0.45
-
 # ---------------------------------------------------------------------
-# 은하 슬림화 및 수직 프로파일 재설정 (층 분리 방지)
+# 투명도 및 Vibrant 발광 색상 맵핑
 # ---------------------------------------------------------------------
-R(u)         = Rmax * u
-R_eff(u)     = R(u) + 0.01
-
-# 두께 비율을 현실적으로 정돈 (팽대부 0.14, 원반 0.03)
-H_bulge(u)   = 0.14 * exp(-((u/0.22)**2))
-H_disk(u)    = z0 * exp(-R(u)/Rd) + 0.015 * exp(R(u)/R_flare)
-H_scale(u)   = H_bulge(u) + H_disk(u)
-
-# 5개의 촘촘한 밀착 레이어 (dz: -1.0 ~ 1.0)
-dz(k)        = -1.0 + (k - 1) * 0.5
-W_dz(k)      = exp(-1.8 * (dz(k)**2))
-
-taper_olr(u) = 1.0 / (1.0 + exp((R(u) - R_olr) / dr_olr))
-cut_edge(u)  = exp(-1.8 * (u**2))
-
-phase_spiral(u, v, t) = m*v - w_0*t + D*log(R_eff(u)/0.15)
-rho_arm(u, v, t)      = (eps * 1.2) * taper_olr(u) * cos(phase_spiral(u, v, t))
-
-# 체적 밀도 및 Top View 면밀도
-rho_3d(u, v, k, t)    = exp(-R(u)/Rd) * (1.0 + rho_arm(u, v, t)) * cut_edge(u) * W_dz(k)
-rho_top(u, v, t)      = exp(-R(u)/Rd) * (1.0 + rho_arm(u, v, t)) * cut_edge(u)
-
-z_m1(u, v, t)         = A_w1 * (u**2) * cos(v - w_p1*t)
-z_warp(u, v, t)       = z_m1(u, v, t) + A_w2 * (u**3) * cos(2.0*v - w_p2*t)
-
-x(u, v)         = R(u) * cos(v)
-y(u, v)         = R(u) * sin(v)
-z_k(u, v, k, t) = z_warp(u, v, t) + dz(k) * H_scale(u)
-
-# ---------------------------------------------------------------------
-# 저밀도 투영 복원 및 연속 알파 함수
-# ---------------------------------------------------------------------
-# 제곱근 스케일링으로 Faint outer arms 감쇄 방지
 norm_r(r) = (r <= 0.0) ? 0.0 : ((r >= 1.0) ? 1.0 : r**0.5)
 
-# 하드컷 제거, 매끄러운 투명도 맵핑 (Gnuplot: 255 투명, 0 불투명)
-get_a(x)  = int(230.0 * (1.0 - (x**0.35)))
+get_a(x)  = int(248.0 - 158.0 * (norm_r(x)**0.6))
 
-get_r(x)  = (x < 0.30) ? int(120.0 + 40.0 * (x/0.30)) : \
-            ((x < 0.55) ? int(160.0 + 95.0 * ((x-0.30)/0.25)) : 255)
+get_r(x)  = (x < 0.25) ? int(110.0 + 50.0 * (x/0.25)) : \
+            ((x < 0.50) ? int(160.0 + 95.0 * ((x-0.25)/0.25)) : 255)
 
-get_g(x)  = (x < 0.30) ? int(195.0 + 30.0 * (x/0.30)) : \
-            ((x < 0.55) ? 225 : \
-            ((x < 0.80) ? int(225.0 - 110.0 * ((x-0.55)/0.25)) : \
-            int(115.0 - 25.0 * ((x-0.80)/0.20))))
+get_g(x)  = (x < 0.25) ? int(180.0 + 45.0 * (x/0.25)) : \
+            ((x < 0.50) ? 225 : \
+            ((x < 0.75) ? int(225.0 - 110.0 * ((x-0.50)/0.25)) : \
+            int(115.0 - 25.0 * ((x-0.75)/0.25))))
 
-get_b(x)  = (x < 0.30) ? 255 : \
-            ((x < 0.55) ? int(255.0 - 145.0 * ((x-0.30)/0.25)) : \
-            ((x < 0.80) ? int(110.0 - 20.0 * ((x-0.55)/0.25)) : \
-            int(90.0 - 20.0 * ((x-0.80)/0.20))))
+get_b(x)  = (x < 0.25) ? 255 : \
+            ((x < 0.50) ? int(255.0 - 145.0 * ((x-0.25)/0.25)) : \
+            ((x < 0.75) ? int(110.0 - 20.0 * ((x-0.50)/0.25)) : \
+            int(90.0 - 20.0 * ((x-0.75)/0.25))))
 
 argb_vibrant(r) = \
-    (get_a(norm_r(r)) * 16777216) + \
+    (get_a(r) * 16777216) + \
     (get_r(norm_r(r)) * 65536) + \
     (get_g(norm_r(r)) * 256) + \
     get_b(norm_r(r))
 
-set pm3d depthorder transparent
 unset colorbox
 unset key
 
 # ---------------------------------------------------------------------
-# Multiplot 3분할 렌더링 루프
+# 데이터블록 렌더링 루프
 # ---------------------------------------------------------------------
 do for [i=s_frame:e_frame] {
     t = i * dt
     set output sprintf("output/warp_frame_%03d.png", i)
     
-    set multiplot layout 1, 3 title sprintf("3D Volumetric Galactic Dynamics (Time t = %.2f / %.2f)", t, t_max) font "Arial,13"
+    set print $P
+    do for [np=1:num_particles] {
+        # Gamma(2) 난수 분포 (중심 극선 쏠림 방지)
+        r_val  = -Rd * (log(1.0 - 0.99*rand(0)) + log(1.0 - 0.99*rand(0)))
+        v_val  = 2.0 * pi * rand(0)
+        dz_val = (rand(0) + rand(0) + rand(0) - 1.5) * 1.5
+        u_norm = r_val / 1.8
+        
+        x_p = r_val * cos(v_val)
+        y_p = r_val * sin(v_val)
+        
+        H_bulge = 0.15 * exp(-((u_norm/0.18)**2))
+        H_disk  = z0 * exp(-r_val/Rd) + 0.010 * exp(r_val/R_flare)
+        H_sc    = H_bulge + H_disk
+        
+        phase_sp = m*v_val - w_0*t + D*log((r_val + 0.01)/0.15)
+        rho_arm  = (eps * 1.3) * exp(-r_val/1.5) * cos(phase_sp)
+        
+        z_m1   = A_w1 * (u_norm**2) * cos(v_val - w_p1*t)
+        z_warp = z_m1 + A_w2 * (u_norm**3) * cos(2.0*v_val - w_p2*t)
+        
+        z_p   = z_warp + dz_val * H_sc
+        rho_p = exp(-r_val/Rd) * (1.0 + rho_arm) * exp(-1.8 * (dz_val**2))
+        
+        c_p   = argb_vibrant(rho_p)
+        
+        print sprintf("%f %f %f %d", x_p, y_p, z_p, c_p)
+    }
+    set print
     
-    # 1. Top View (외곽 원반까지 전체 표현된 2D 면밀도)
+    set multiplot layout 1, 3 title sprintf("3D Monte Carlo Galaxy (Time t = %.2f / %.2f)", t, t_max) font "Arial,13"
+    
+    # 1. Top View
     set size ratio 1.0
-    set xrange [-1.8:1.8]; set yrange [-1.8:1.8]; set zrange [-0.5:0.5]; set xyplane at -0.5
+    set xrange [-xy_lim:xy_lim]; set yrange [-xy_lim:xy_lim]; set zrange [-z_lim:z_lim]; set xyplane at -z_lim
     set view 0, 0, 1.1, 1.0
     set title "Top View"
-    splot '++' using (x(u,v)):(y(u,v)):(z_warp(u,v,t)):(argb_vibrant(rho_top(u,v,t))) with pm3d fc rgb variable notitle
+    splot $P using 1:2:3:4 with points pt 7 ps 0.15 lc rgb variable notitle
     
-    # 2. Edge-On Side View (매끄럽게 포개진 3D 볼륨 프로파일)
-    set size ratio 0.3
-    set xrange [-1.8:1.8]; set yrange [-1.8:1.8]; set zrange [-0.5:0.5]; set xyplane at -0.5
+    # 2. Edge-On Side View (Z축 비율 동적 계산)
+    set size ratio (z_lim / xy_lim)
+    set xrange [-xy_lim:xy_lim]; set yrange [-xy_lim:xy_lim]; set zrange [-z_lim:z_lim]; set xyplane at -z_lim
     set view 90, 0, 1.1, 1.0
     set title "Edge-On Side View"
-    splot for [k=1:5] '++' using (x(u,v)):(y(u,v)):(z_k(u,v,k,t)):(argb_vibrant(rho_3d(u,v,k,t))) with pm3d fc rgb variable notitle
+    splot $P using 1:2:3:4 with points pt 7 ps 0.15 lc rgb variable notitle
     
-    # 3. 3D Perspective View (휘어짐과 팽대부가 조화된 입체 뷰)
+    # 3. 3D Perspective View
     set size ratio 0.8
-    set xrange [-1.8:1.8]; set yrange [-1.8:1.8]; set zrange [-0.5:0.5]; set xyplane at -0.5
+    set xrange [-xy_lim:xy_lim]; set yrange [-xy_lim:xy_lim]; set zrange [-z_lim:z_lim]; set xyplane at -z_lim
     set view 65, 35, 1.1, 1.0
     set title "3D Perspective View"
-    splot for [k=1:5] '++' using (x(u,v)):(y(u,v)):(z_k(u,v,k,t)):(argb_vibrant(rho_3d(u,v,k,t))) with pm3d fc rgb variable notitle
+    splot $P using 1:2:3:4 with points pt 7 ps 0.15 lc rgb variable notitle
     
     unset multiplot
     set output
