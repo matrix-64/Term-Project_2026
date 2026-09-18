@@ -3,7 +3,7 @@
   "fps": 30,
   "output_mp4": "galaxy_simulation.mp4",
   "physics": {
-    "Rmax": 1.8,
+    "Rmax": 2.0,
     "z0": 0.03,
     "Rd": 0.45,
     "R_flare": 0.8,
