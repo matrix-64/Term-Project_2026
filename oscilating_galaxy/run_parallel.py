@@ -16,6 +16,19 @@ physics_args = '; '.join(
 )
 
 
+# 출력 폴더 내 잔여 png 이미지 강제 초기화 함수
+def clean_output():
+  if os.path.exists('output'):
+    for file in os.listdir('output'):
+      if file.endswith('.png'):
+        try:
+          os.remove(os.path.join('output', file))
+        except Exception:
+          pass
+  else:
+    os.makedirs('output', exist_ok=True)
+
+
 def render_single_frame(frame_idx):
   gnu_cmd_args = (
       f'{physics_args}; s_frame={frame_idx}; e_frame={frame_idx};'
@@ -29,9 +42,8 @@ def render_single_frame(frame_idx):
 
 
 if __name__ == '__main__':
-  os.makedirs('output', exist_ok=True)
+  clean_output()
 
-  # 1. 미리보기 프레임 렌더링 (0번 프레임)
   print('📸 [1/3] 미리보기 프레임(Frame 0) 렌더링 중...')
   render_single_frame(0)
 
@@ -41,14 +53,17 @@ if __name__ == '__main__':
     shutil.copy(preview_src, preview_dst)
     print(f'✅ 미리보기 생성 완료: {os.path.abspath(preview_dst)}')
 
-  # 2. 사용자 입력 대기
   user_input = (
-      input('\n[2/3] 미리보기를 확인했습니다. 전체 렌더링을 진행할까요? (y/n): ')
+      input(
+          '\n[2/3] 미리보기를 확인했습니다. 전체 렌더링을 진행할까요?'
+          ' (y/n): '
+      )
       .strip()
       .lower()
   )
 
   if user_input == 'y':
+    clean_output()  # 렌더링 시작 직전 0번 및 잔여 이미지 완전 삭제
     total_frames = config['total_frames']
     num_cores = os.cpu_count() or 4
     total_tasks = total_frames + 1
@@ -81,7 +96,6 @@ if __name__ == '__main__':
     render_time = time.time() - start_time
     print(f'\n렌더링 완료! ({render_time:.2f}초)')
 
-    # FFmpeg 동영상 변환
     output_mp4 = config['output_mp4']
     fps = config['fps']
     ffmpeg_cmd = (

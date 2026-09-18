@@ -1,5 +1,5 @@
 {
-  "total_frames": 120,
+  "total_frames": 60,
   "fps": 30,
   "output_mp4": "galaxy_simulation.mp4",
   "physics": {
