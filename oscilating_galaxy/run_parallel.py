@@ -6,10 +6,8 @@ import subprocess
 import sys
 import time
 
-# 작업 디렉토리를 현재 파일 위치로 고정
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
-# 1. Config 파일 로드
 with open('config.json', 'r', encoding='utf-8') as f:
   config = json.load(f)
 
@@ -19,16 +17,21 @@ physics_args = '; '.join(
 
 
 def render_single_frame(frame_idx):
-  gnu_cmd_args = f'{physics_args}; s_frame={frame_idx}; e_frame={frame_idx}'
-  cmd = f'gnuplot -e "{gnu_cmd_args}" render_parallel.gnu'
-  subprocess.run(
-      cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+  # total_frames 전달 추가
+  gnu_cmd_args = (
+      f'{physics_args}; s_frame={frame_idx}; e_frame={frame_idx};'
+      f' total_frames={config["total_frames"]}'
   )
+  cmd = f'gnuplot -e "{gnu_cmd_args}" render_parallel.gnu'
+
+  result = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+  if result.returncode != 0 and result.stderr:
+    print(f'\n[Frame {frame_idx} Gnuplot Error]: {result.stderr.strip()}')
+
   return frame_idx
 
 
 if __name__ == '__main__':
-  # [수정] 메인 프로세스에서만 렌더링 전 output 폴더 완전 초기화
   if os.path.exists('output'):
     shutil.rmtree('output')
   os.makedirs('output', exist_ok=True)
@@ -38,8 +41,8 @@ if __name__ == '__main__':
   total_tasks = total_frames + 1
 
   print(
-      f'[{num_cores} 코어] config.json 파라미터 적용 렌더링 시작'
-      f' (총 {total_tasks} 프레임)...'
+      f'[{num_cores} 코어] config.json 연동 렌더링 시작 (총 {total_tasks}'
+      ' 프레임)...'
   )
   start_time = time.time()
 
@@ -65,7 +68,6 @@ if __name__ == '__main__':
   render_time = time.time() - start_time
   print(f'\n렌더링 완료! ({render_time:.2f}초)')
 
-  # FFmpeg 합성
   output_mp4 = config['output_mp4']
   fps = config['fps']
   ffmpeg_cmd = (
@@ -79,6 +81,4 @@ if __name__ == '__main__':
       stdout=subprocess.DEVNULL,
       stderr=subprocess.DEVNULL,
   )
-  print(
-      f'모든 작업 완료: {output_mp4} (총 소요 시간: {time.time()-start_time:.2f}초)'
-  )
+  print(f'동영상 생성 완료: {output_mp4}')
