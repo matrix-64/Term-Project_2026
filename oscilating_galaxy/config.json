@@ -4,9 +4,8 @@
   "output_mp4": "galaxy_barred.mp4",
   "fps": 30,
   "physics": {
-    "num_particles": 30000,
     "xy_lim": 2.0,
-    "z_lim": 1.0,
+    "z_lim": 2.0,
     "Rd": 0.45,
     "z0": 0.04,
     "R_flare": 1.2,

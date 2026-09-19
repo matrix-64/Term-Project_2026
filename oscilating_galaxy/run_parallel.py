@@ -57,7 +57,7 @@ if __name__ == '__main__':
     )
 
     if user_input == 'y':
-        clean_output()  # 렌더링 시작 직전 0번 및 잔여 이미지 완전 삭제
+        clean_output()
         total_frames = config['total_frames']
         num_cores = os.cpu_count() or 4
 
