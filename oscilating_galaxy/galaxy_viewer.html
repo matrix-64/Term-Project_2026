@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>3D Photorealistic Galaxy Kinematic Viewer</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        body { margin: 0; padding: 0; background-color: #020205; color: #ffffff; font-family: 'Segoe UI', sans-serif; overflow: hidden; }
+        #controls { 
+            position: absolute; top: 15px; left: 15px; z-index: 100; 
+            background: rgba(15, 15, 30, 0.85); padding: 10px 16px; 
+            border-radius: 8px; border: 1px solid #333355; 
+            display: flex; align-items: center; gap: 10px; backdrop-filter: blur(5px);
+        }
+        #webgl-container { width: 100vw; height: 100vh; display: block; }
+        input[type="file"] { display: none; }
+        .btn { background: #2d70a0; color: white; padding: 7px 12px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 12px; transition: 0.2s; }
+        .btn:hover { background: #50c8b4; color: #000; }
+        .btn-play { background: #1b8a5a; }
+        .btn-play:hover { background: #25c984; color: #000; }
+        .btn-pause { background: #a03535; }
+        .btn-pause:hover { background: #e04848; color: #fff; }
+        .btn-mode { background: #3b3b5c; color: #aaa; border: 1px solid #444466; }
+        .btn-mode.active { background: #50529c; color: #fff; border-color: #7b7de0; }
+        #file-name { font-size: 12px; color: #8888aa; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        
+        #time-slider-container {
+            position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 100;
+            background: rgba(15, 15, 30, 0.85); padding: 8px 20px; border-radius: 20px;
+            border: 1px solid #333355; display: flex; align-items: center; gap: 12px; backdrop-filter: blur(5px);
+        }
+        #time-slider { width: 320px; cursor: pointer; }
+        #time-val { font-size: 13px; font-weight: bold; color: #50c8b4; min-width: 60px; }
+    </style>
+</head>
+<body>
+
+<div id="controls">
+    <label class="btn" for="fileInput">📁 JSON 불러오기</label>
+    <input type="file" id="fileInput" accept=".json" onchange="loadJSON(this)">
+    <span id="file-name">파일 선택 안됨</span>
+    <button class="btn btn-play" onclick="playAnimation()">▶ Play</button>
+    <button class="btn btn-pause" onclick="pauseAnimation()">⏸ Pause</button>
+    
+    <span style="border-left: 1px solid #444; height: 18px; margin: 0 4px;"></span>
+    <button id="mode-mw" class="btn btn-mode active" onclick="switchViewMode('mw')">🌌 우리은하 정밀 뷰</button>
+    <button id="mode-full" class="btn btn-mode" onclick="switchViewMode('full')">🪐 마젤란 포함 전체 뷰</button>
+</div>
+
+<div id="time-slider-container">
+    <span style="font-size:12px; color:#aaa;">Time:</span>
+    <input type="range" id="time-slider" min="0" max="119" value="0" oninput="onSliderManualChange(this.value)">
+    <span id="time-val">t = 0.00</span>
+</div>
+
+<div id="webgl-container"></div>
+
+<script>
+    let scene, camera, renderer, controls;
+    let particleGeometry, particleSystem;
+    let sunMesh, lmcMesh, smcMesh;
+    let gridGroup = null;
+
+    let currentData = null;
+    let currentFrameIdx = 0;
+    let isPlaying = false;
+    let lastAnimTime = 0;
+    let viewMode = 'mw';
+
+    function createParticleTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 32;
+        canvas.height = 32;
+        const ctx = canvas.getContext('2d');
+
+        const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+        grad.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+        grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.50)');
+        grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.12)');
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 32, 32);
+
+        const texture = new THREE.Texture(canvas);
+        texture.needsUpdate = true;
+        return texture;
+    }
+
+    function create3DBoundingGrid(xyLim, zLim) {
+        if (gridGroup) scene.remove(gridGroup);
+        gridGroup = new THREE.Group();
+
+        const boxGeo = new THREE.BoxGeometry(xyLim * 2, xyLim * 2, zLim * 2);
+        const boxEdges = new THREE.EdgesGeometry(boxGeo);
+        const boxLine = new THREE.LineSegments(
+            boxEdges, 
+            new THREE.LineBasicMaterial({ color: 0x333366, transparent: true, opacity: 0.45 })
+        );
+        gridGroup.add(boxLine);
+
+        const gridXY = new THREE.GridHelper(xyLim * 2, 12, 0x444477, 0x1a1a35);
+        gridXY.position.z = -zLim;
+        gridXY.rotation.x = Math.PI / 2;
+        gridGroup.add(gridXY);
+
+        const gridXZ = new THREE.GridHelper(xyLim * 2, 12, 0x333366, 0x151528);
+        gridXZ.position.y = xyLim;
+        gridGroup.add(gridXZ);
+
+        const gridYZ = new THREE.GridHelper(xyLim * 2, 12, 0x333366, 0x151528);
+        gridYZ.position.x = -xyLim;
+        gridYZ.rotation.z = Math.PI / 2;
+        gridGroup.add(gridYZ);
+
+        scene.add(gridGroup);
+    }
+
+    function initThree() {
+        const container = document.getElementById('webgl-container');
+
+        scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x020205, 0.012);
+
+        camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, -2.2, 2.8);
+        camera.up.set(0, 0, 1);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.target.set(0, 0, 0);
+
+        create3DBoundingGrid(2.2, 1.5);
+
+        const sphereGeo = new THREE.SphereGeometry(1, 16, 16);
+        
+        sunMesh = new THREE.Mesh(sphereGeo, new THREE.MeshBasicMaterial({ color: 0xffbe3b }));
+        sunMesh.scale.setScalar(0.045);
+        scene.add(sunMesh);
+
+        lmcMesh = new THREE.Mesh(sphereGeo, new THREE.MeshBasicMaterial({ color: 0x50e3c2 }));
+        lmcMesh.scale.setScalar(0.06);
+        scene.add(lmcMesh);
+
+        smcMesh = new THREE.Mesh(sphereGeo, new THREE.MeshBasicMaterial({ color: 0xff77a8 }));
+        smcMesh.scale.setScalar(0.05);
+        scene.add(smcMesh);
+
+        window.addEventListener('resize', onWindowResize);
+        animateThree();
+    }
+
+    function initParticleSystem(count) {
+        if (particleSystem) scene.remove(particleSystem);
+
+        particleGeometry = new THREE.BufferGeometry();
+        const positions = new Float32Array(count * 3);
+        const colors = new Float32Array(count * 3);
+
+        particleGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        particleGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+        // 💥 가시성과 3D 깊이감을 동시에 만족하는 선명도 파라미터 (size: 0.022, opacity: 0.45)
+        const particleMaterial = new THREE.PointsMaterial({
+            size: 0.022,
+            sizeAttenuation: true,
+            vertexColors: true,
+            map: createParticleTexture(),
+            transparent: true,
+            opacity: 0.45,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+
+        particleSystem = new THREE.Points(particleGeometry, particleMaterial);
+        scene.add(particleSystem);
+    }
+
+    function loadJSON(input) {
+        const file = input.files[0];
+        if (!file) return;
+
+        document.getElementById('file-name').innerText = file.name;
+        const reader = new FileReader();
+
+        reader.onload = function(e) {
+            currentData = JSON.parse(e.target.result);
+            document.getElementById('time-slider').max = currentData.frames.length - 1;
+            
+            const meta = currentData.metadata || {};
+            const xyLim = (viewMode === 'mw') ? (meta.xy_lim || 2.2) : (meta.xy_lim_ext || 6.5);
+            const zLim = (viewMode === 'mw') ? (meta.z_lim || 1.5) : (meta.z_lim_ext || 6.5);
+            
+            create3DBoundingGrid(xyLim, zLim);
+            initParticleSystem(currentData.frames[0].x.length);
+            updateFrame(0);
+        };
+        reader.readAsText(file);
+    }
+
+    function updateFrame(idx) {
+        if (!currentData || !currentData.frames[idx]) return;
+        currentFrameIdx = idx;
+
+        const frame = currentData.frames[idx];
+        const posAttr = particleGeometry.attributes.position;
+        const colAttr = particleGeometry.attributes.color;
+
+        const count = frame.x.length;
+        const hasRgb = frame.rgb !== undefined;
+
+        for (let i = 0; i < count; i++) {
+            posAttr.setXYZ(i, frame.x[i], frame.y[i], frame.z[i]);
+            
+            if (hasRgb) {
+                colAttr.setXYZ(i, frame.rgb[i][0], frame.rgb[i][1], frame.rgb[i][2]);
+            } else {
+                const c = frame.color ? frame.color[i] : 0.5;
+                colAttr.setXYZ(i, 0.2 + 0.8 * c, 0.5 + 0.5 * c, 1.0);
+            }
+        }
+
+        posAttr.needsUpdate = true;
+        colAttr.needsUpdate = true;
+
+        const lm = frame.landmarks || {
+            sun: frame.sun || [0,0,0],
+            lmc: frame.lmc || [0,0,0],
+            smc: frame.smc || [0,0,0]
+        };
+
+        if (lm.sun) sunMesh.position.set(lm.sun[0], lm.sun[1], lm.sun[2]);
+        if (lm.lmc) lmcMesh.position.set(lm.lmc[0], lm.lmc[1], lm.lmc[2]);
+        if (lm.smc) smcMesh.position.set(lm.smc[0], lm.smc[1], lm.smc[2]);
+
+        document.getElementById('time-slider').value = idx;
+        document.getElementById('time-val').innerText = `t = ${(frame.t !== undefined ? frame.t : idx * 0.26).toFixed(2)}`;
+    }
+
+    function switchViewMode(mode) {
+        viewMode = mode;
+        document.getElementById('mode-mw').className = 'btn btn-mode' + (mode === 'mw' ? ' active' : '');
+        document.getElementById('mode-full').className = 'btn btn-mode' + (mode === 'full' ? ' active' : '');
+
+        const meta = currentData ? currentData.metadata : {};
+        const xyLim = (mode === 'mw') ? (meta.xy_lim || 2.2) : (meta.xy_lim_ext || 6.5);
+        const zLim = (mode === 'mw') ? (meta.z_lim || 1.5) : (meta.z_lim_ext || 6.5);
+
+        create3DBoundingGrid(xyLim, zLim);
+
+        if (mode === 'mw') {
+            camera.position.set(0, -2.2, 2.8);
+            controls.target.set(0, 0, 0);
+        } else {
+            camera.position.set(0, -7.0, 8.5);
+            controls.target.set(0, 0, 0);
+        }
+    }
+
+    function onSliderManualChange(val) {
+        updateFrame(parseInt(val));
+    }
+
+    function animateThree() {
+        requestAnimationFrame(animateThree);
+        controls.update();
+        renderer.render(scene, camera);
+
+        if (isPlaying && currentData) {
+            const now = performance.now();
+            if (now - lastAnimTime > 40) {
+                currentFrameIdx = (currentFrameIdx + 1) % currentData.frames.length;
+                updateFrame(currentFrameIdx);
+                lastAnimTime = now;
+            }
+        }
+    }
+
+    function playAnimation() { isPlaying = true; }
+    function pauseAnimation() { isPlaying = false; }
+    function onWindowResize() {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    initThree();
+</script>
+
+</body>
+</html>
