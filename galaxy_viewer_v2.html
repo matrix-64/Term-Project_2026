@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><title>Galaxy Orbit Viewer v2</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<style>
+body{margin:0;background:#020205;color:#fff;font-family:'Segoe UI',sans-serif;overflow:hidden}
+.panel{position:absolute;z-index:10;background:rgba(15,15,30,.85);border:1px solid #333355;border-radius:8px;padding:8px 12px;display:flex;align-items:center;gap:8px;font-size:12px;backdrop-filter:blur(5px)}
+#bar{top:12px;left:12px;flex-wrap:wrap;max-width:calc(100vw - 50px)}
+#tl{bottom:14px;left:50%;transform:translateX(-50%)}
+#tl input{width:340px}
+#skybox{right:12px;bottom:70px;flex-direction:column;align-items:stretch;gap:4px}
+.btn{background:#2d70a0;color:#fff;border:0;border-radius:4px;padding:6px 10px;font-weight:bold;font-size:12px;cursor:pointer}
+.btn:hover{background:#50c8b4;color:#000}.btn.on{background:#50529c}
+input[type=file]{display:none}
+#msg{color:#8888aa;max-width:260px}
+#tv{color:#50c8b4;font-weight:bold;min-width:90px}
+select{background:#222;color:#fff;border:1px solid #444;border-radius:4px}
+</style></head><body>
+<div id="bar" class="panel">
+  <label class="btn" for="fi">📁 export 파일 선택</label>
+  <input type="file" id="fi" multiple accept=".bin,.json">
+  <span id="msg">positions.bin, colors.bin, meta.json (+ 선택: local_positions.bin, local_meta.json) 을 함께 선택</span>
+  <button class="btn" id="pp">▶ Play</button>
+  <select id="sp"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select>
+  <button class="btn on" id="vm">🌌 은하 뷰</button><button class="btn" id="vf">🪐 LMC 포함 전체</button>
+  <button class="btn on" id="vs">🔭 천구 뷰</button>
+</div>
+<div id="skybox" class="panel">
+  <div style="display:flex;justify-content:space-between;gap:10px"><span>Mollweide (l, b) — 태양 시점, 은하 관성축</span><span><select id="ss" style="display:none"><option value="g">전체 표본</option><option value="l">국소 표본(2 kpc)</option></select> <span id="sn"></span></span></div>
+  <canvas id="sky" width="560" height="290"></canvas>
+  <div>최대 거리 <input type="range" id="dm" min="0.5" max="15" step="0.5" value="3" style="vertical-align:middle"> <span id="dv">3.0 kpc</span></div>
+</div>
+<div id="tl" class="panel"><span>Time</span><input type="range" id="ts" min="0" max="1" step="0.01" value="0"><span id="tv">t = 0 Myr</span></div>
+<div id="gl"></div>
+<script>
+let M=null,POS=null,SC=1,N=0,F=1,LM=null,LP=null,LN=0,LF=0,scene,camera,renderer,controls,pts,pa,sunM,lmcM;
+const S={f:0,play:false,speed:1,sky:true,dmax:3,samp:'g'},$=id=>document.getElementById(id);
+const toT=(x,y,z)=>[x,z,-y];                       // 은하(x,y,z; z=NGP) -> three.js(y-up), 방향(손잡이) 보존
+
+function lerp3(arr,f){                              // 랜드마크 [[x,y,z],...] 의 프레임 보간
+  const f0=Math.min(Math.floor(f),arr.length-1),f1=Math.min(f0+1,arr.length-1),a=f-f0,p=arr[f0],q=arr[f1];
+  return [p[0]*(1-a)+q[0]*a,p[1]*(1-a)+q[1]*a,p[2]*(1-a)+q[2]*a];}
+function mollweide(lDeg,bRad){                      // l 은 [0,2pi) rad, 왼쪽으로 증가
+  let lon=-(lDeg>Math.PI?lDeg-2*Math.PI:lDeg),th=bRad;
+  for(let i=0;i<8;i++){const den=2+2*Math.cos(2*th);th-=(2*th+Math.sin(2*th)-Math.PI*Math.sin(bRad))/Math.max(den,1e-6);}
+  return [2*Math.SQRT2/Math.PI*lon*Math.cos(th),Math.SQRT2*Math.sin(th)];}
+function lbd(dx,dy,dz){const d=Math.hypot(dx,dy,dz);let l=Math.atan2(dy,dx);if(l<0)l+=2*Math.PI;return [l,Math.asin(dz/d),d];}
+
+function init3d(){
+  scene=new THREE.Scene();
+  camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,0.01,500);
+  renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);$('gl').appendChild(renderer.domElement);
+  controls=new THREE.OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
+  setView('mw');
+  addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+  loop();}
+function setView(v){
+  const full=v==='full';camera.position.set(0,full?9:2.4,full?10:3.2);controls.target.set(0,0,0);controls.update();
+  $('vm').classList.toggle('on',!full);$('vf').classList.toggle('on',full);}
+
+function build(){
+  while(scene.children.length)scene.remove(scene.children[0]);
+  const u=M.unit_kpc,g=new THREE.BufferGeometry();pa=new THREE.BufferAttribute(new Float32Array(N*3),3);
+  g.setAttribute('position',pa);g.setAttribute('color',new THREE.BufferAttribute(window.COL,3));
+  pts=new THREE.Points(g,new THREE.PointsMaterial({size:0.012,vertexColors:true,transparent:true,opacity:.65,depthWrite:false,blending:THREE.AdditiveBlending}));
+  scene.add(pts);
+  for(const r of [5,10,15,20]){const c=[];for(let i=0;i<=128;i++){const a=i/128*2*Math.PI;c.push(new THREE.Vector3(r/u*Math.cos(a),0,r/u*Math.sin(a)));}
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(c),new THREE.LineBasicMaterial({color:0x334466,transparent:true,opacity:.6})));}
+  const trail=(arr,col)=>scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(arr.map(p=>new THREE.Vector3(...toT(...p)))),new THREE.LineBasicMaterial({color:col})));
+  trail(M.landmarks.sun,0xffe066);trail(M.landmarks.lmc,0xff7ab8);
+  sunM=new THREE.Mesh(new THREE.SphereGeometry(0.03,16,16),new THREE.MeshBasicMaterial({color:0xffe066}));
+  lmcM=new THREE.Mesh(new THREE.SphereGeometry(0.15,16,16),new THREE.MeshBasicMaterial({color:0xff7ab8}));
+  scene.add(sunM,lmcM,new THREE.Mesh(new THREE.SphereGeometry(0.02,8,8),new THREE.MeshBasicMaterial({color:0xffffff})));
+  $('ts').max=F-1;$('sn').textContent='';frame(0);}
+
+function frame(f){
+  S.f=Math.max(0,Math.min(F-1,f));
+  const f0=Math.min(Math.floor(S.f),F-1),f1=Math.min(f0+1,F-1),a=S.f-f0,b=1-a,o0=f0*N*3,o1=f1*N*3,d=pa.array;
+  for(let i=0,k=0;i<N;i++,k+=3){const x=(POS[o0+k]*b+POS[o1+k]*a)*SC,y=(POS[o0+k+1]*b+POS[o1+k+1]*a)*SC,z=(POS[o0+k+2]*b+POS[o1+k+2]*a)*SC;d[k]=x;d[k+1]=z;d[k+2]=-y;}
+  pa.needsUpdate=true;
+  sunM.position.set(...toT(...lerp3(M.landmarks.sun,S.f)));lmcM.position.set(...toT(...lerp3(M.landmarks.lmc,S.f)));
+  const t=M.t_myr[f0]*b+M.t_myr[f1]*a;$('tv').textContent='t = '+t.toFixed(0)+' Myr';$('ts').value=S.f;
+  if(S.sky)drawSky(f0,f1,a,t);}
+
+function drawSky(f0,f1,a,t){
+  const c=$('sky'),x=c.getContext('2d'),W=c.width,H=c.height,sx=(W/2-6)/(2*Math.SQRT2),sy=(H/2-6)/Math.SQRT2,u=M.unit_kpc;
+  const P=(l,b)=>{const m=mollweide(l,b);return [W/2+m[0]*sx,H/2-m[1]*sy];};
+  x.fillStyle='#05050c';x.fillRect(0,0,W,H);x.strokeStyle='#333355';x.lineWidth=1;
+  x.beginPath();x.ellipse(W/2,H/2,W/2-6,H/2-6,0,0,2*Math.PI);x.stroke();
+  x.strokeStyle='#1d1d33';
+  for(let l=0;l<360;l+=60){x.beginPath();for(let b=-90;b<=90;b+=5){const p=P(l*Math.PI/180%(2*Math.PI)||0,b*Math.PI/180);b===-90?x.moveTo(...p):x.lineTo(...p);}x.stroke();}
+  for(let b=-60;b<=60;b+=30){x.beginPath();for(let l=0;l<=360;l+=5){const p=P(Math.min(l,359.99)*Math.PI/180,b*Math.PI/180);l===0?x.moveTo(...p):x.lineTo(...p);}x.stroke();}
+  let A=POS,n0=N,g0=f0,g1=f1,aa=a,sc=SC,sun=lerp3(M.landmarks.sun,S.f);const B=[];for(let i=0;i<16;i++)B.push([]);let n=0;
+  if(S.samp==='l'&&LM){const fl=t/(LM.t_myr[1]-LM.t_myr[0]);
+    if(fl>LF-1){x.fillStyle='#8888aa';x.font='12px sans-serif';x.fillText('국소 표본 범위 밖 (0~'+LM.t_myr[LF-1].toFixed(0)+' Myr)',W/2-90,H/2);$('sn').textContent='';return;}
+    A=LP;n0=LN;sc=1;g0=Math.floor(fl);g1=Math.min(g0+1,LF-1);aa=fl-g0;sun=lerp3(LM.landmarks.sun,fl);}
+  const o0=g0*n0*3,o1=g1*n0*3;
+  for(let i=0,k=0;i<n0;i++,k+=3){
+    const dx=(A[o0+k]*(1-aa)+A[o1+k]*aa)*sc-sun[0],dy=(A[o0+k+1]*(1-aa)+A[o1+k+1]*aa)*sc-sun[1],dz=(A[o0+k+2]*(1-aa)+A[o1+k+2]*aa)*sc-sun[2];
+    const dk=Math.hypot(dx,dy,dz)*u;if(dk>S.dmax||dk<1e-6)continue;
+    const q=lbd(dx,dy,dz),p=P(q[0],q[1]);B[Math.min(15,Math.floor(16*dk/S.dmax))].push(p[0],p[1]);n++;}
+  for(let j=0;j<16;j++){x.fillStyle='hsl('+(200-170*j/15)+',90%,'+(62-8*j/15)+'%)';const v=B[j];for(let i=0;i<v.length;i+=2)x.fillRect(v[i],v[i+1],2,2);}
+  x.fillStyle='#8888aa';x.font='10px sans-serif';x.fillText('l=0 (GC)',W/2-20,H-2);$('sn').textContent='n = '+n;}
+
+function loop(){requestAnimationFrame(loop);
+  if(S.play&&M){let f=S.f+((F-1)/600)*S.speed;if(f>=F-1)f=0;frame(f);}
+  controls.update();renderer.render(scene,camera);}
+
+$('fi').onchange=async e=>{
+  const fl={};for(const f of e.target.files)fl[f.name.toLowerCase()]=f;
+  const ex=s=>fl[s];
+  if(ex('local_positions.bin')&&ex('local_meta.json')){                  // 국소 표본 (선택)
+    LM=JSON.parse(await ex('local_meta.json').text());LP=new Float32Array(await ex('local_positions.bin').arrayBuffer());
+    LN=LM.n_particles;LF=LM.n_frames;
+    if(LP.length!==LF*LN*3){LM=null;LP=null;$('msg').textContent='국소 표본 파일 크기가 meta 와 맞지 않습니다.';}
+    else $('ss').style.display='';}
+  if(!ex('positions.bin')||!ex('colors.bin')||!ex('meta.json')){
+    if(!M)$('msg').textContent='positions.bin, colors.bin, meta.json 이 필요합니다 (국소 표본은 선택).';
+    else if(M)frame(S.f);return;}
+  $('msg').textContent='불러오는 중...';
+  M=JSON.parse(await ex('meta.json').text());
+  const pb=await ex('positions.bin').arrayBuffer();POS=(M.dtype==='int16')?new Int16Array(pb):new Float32Array(pb);SC=M.int16_scale||1;
+  const c8=new Uint8Array(await ex('colors.bin').arrayBuffer());
+  N=M.n_particles;F=M.n_frames;
+  if(POS.length!==F*N*3||c8.length!==N*3){$('msg').textContent='파일 크기가 meta.json 과 맞지 않습니다.';M=null;return;}
+  window.COL=new Float32Array(N*3);for(let i=0;i<N*3;i++)window.COL[i]=c8[i]/255;
+  build();$('msg').textContent=`N=${N}, ${F} frames, ${M.t_myr[F-1].toFixed(0)} Myr`+(LM?` + 국소 ${LN}개`:'');};
+$('ss').onchange=e=>{S.samp=e.target.value;if(M)frame(S.f);};
+$('pp').onclick=()=>{S.play=!S.play;$('pp').textContent=S.play?'⏸ Pause':'▶ Play';};
+$('sp').onchange=e=>S.speed=+e.target.value;
+$('ts').oninput=e=>{if(M)frame(+e.target.value);};
+$('vm').onclick=()=>setView('mw');$('vf').onclick=()=>setView('full');
+$('vs').onclick=()=>{S.sky=!S.sky;$('vs').classList.toggle('on',S.sky);$('skybox').style.display=S.sky?'flex':'none';if(M&&S.sky)frame(S.f);};
+$('dm').oninput=e=>{S.dmax=+e.target.value;$('dv').textContent=S.dmax.toFixed(1)+' kpc';if(M)frame(S.f);};
+init3d();
+</script></body></html>

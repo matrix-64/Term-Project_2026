@@ -9,6 +9,6 @@
 __pycache__/
 .ipynb_checkpoints/
 지금은안씀/
-oscilating_galaxy/galaxy_data.json
-oscilating_galaxy/galaxy_3d_viewer.html
-oscilating_galaxy/data/galaxy_data.json
+export/
+export_local/
+oscilating_galaxy/
