@@ -12,3 +12,4 @@ __pycache__/
 export/
 export_local/
 oscilating_galaxy/
+.csv

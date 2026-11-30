@@ -1,5 +1,5 @@
-name,ra_deg,dec_deg,parallax_mas,parallax_err,pmra_masyr,pmra_err,pmdec_masyr,pmdec_err,rv_kms,rv_err,source
-Gliese 710,274.961833,-1.938611,52.396,0.0171,-0.414,0.019,-0.108,0.017,-13.905,0.022,"Fernandez-Puig et al. 2026 (arXiv:2605.16496) Table 1; Gaia DR3 astrometry, absolute RV; RA/Dec converted from 18:19:50.84 -01:56:19.00"
-Barnard's Star,269.452077,4.693365,546.9759,0.0401,-801.551,,10362.394,,-110.47,0.13,"Wikipedia starbox (Barnard's Star), read 2026-11-27; blank = no uncertainty listed"
-Arcturus,213.915417,19.182222,88.83,0.54,-1093.45,,-1999.40,,-5.19,,"Wikipedia starbox (Arcturus), read 2026-11-27; parallax from Hipparcos per article; position epoch not stated"
-Vega,279.234735,38.783689,130.23,0.36,200.94,,286.23,,-13.9,0.9,"Wikipedia starbox (Vega), read 2026-11-27"
+name,ra_deg,dec_deg,parallax_mas,parallax_err,pmra_masyr,pmra_err,pmdec_masyr,pmdec_err,rv_kms,rv_err,source,position_epoch
+Gliese 710,274.961833,-1.938611,52.396,0.0171,-0.414,0.019,-0.108,0.017,-13.905,0.022,"Fernandez-Puig et al. 2026 (arXiv:2605.16496) Table 1; Gaia DR3 astrometry, absolute RV; RA/Dec converted from 18:19:50.84 -01:56:19.00",J2000 as printed (effect of epoch about 0.007 arcsec)
+Barnard's Star,269.44850252544,4.73942005111,546.9759,0.0401,-801.551,0.032,10362.394,0.036,-110.47,0.13,"Position (J2016), parallax, proper motion and errors: Gaia values in Table 2 of arXiv:2410.00569 (read 2026-11-28); RV -110.47+-0.13: Wikipedia starbox",J2016.0
+Arcturus,213.9102715,19.1733358,88.83,0.54,-1093.45,,-1999.40,,-5.19,,"Wikipedia starbox (Arcturus), read 2026-11-27; parallax from Hipparcos per article; position epoch not stated; position moved from J2000 to J2016.0 here using the listed proper motion (linear, 16 yr); blank errors not verified",J2016.0
+Vega,279.2358807,38.7849611,130.23,0.36,200.94,,286.23,,-13.9,0.9,"Wikipedia starbox (Vega), read 2026-11-27; position moved from J2000 to J2016.0 here using the listed proper motion (linear, 16 yr); blank errors not verified",J2016.0
